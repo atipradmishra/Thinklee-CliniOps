@@ -15,8 +15,11 @@ def create_app():
     db.init_app(app)
     migrate.init_app(app, db)
     jwt.init_app(app)
+    from app.utils.rbac import register_access_checks
+    register_access_checks(jwt)
     bcrypt.init_app(app)
 
+    app.config['PUBLIC_APP_URL'] = os.getenv('PUBLIC_APP_URL', 'https://cliniops.cloudhubs.nl')
     app.config['MAIL_SERVER'] = os.getenv('MAIL_SERVER', 'smtpout.secureserver.net')
     app.config['MAIL_PORT'] = int(os.getenv('MAIL_PORT', 587))
     app.config['MAIL_USE_TLS'] = os.getenv('MAIL_USE_TLS', 'True').lower() in ('true', '1', 't')

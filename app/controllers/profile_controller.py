@@ -26,14 +26,18 @@ def generate_temp_password(length=12):
 
 def assign_role_to_user(user, role_name):
     role = Role.query.filter_by(name=role_name).first()
-    if role and role not in user.roles:
+    if role is None:
+        role = Role(name=role_name)
+        db.session.add(role)
+        db.session.flush()
+    if role not in user.roles:
         user.roles.append(role)
-        db.session.commit()
 
 def get_current_org_member(user_id):
     member = (
         OrganizationMember.query
-        .filter_by(user_id=user_id)
+        .join(User, User.id == OrganizationMember.user_id)
+        .filter(OrganizationMember.user_id == user_id, OrganizationMember.organization_id == User.organization_id)
         .first()
     )
     if not member:
@@ -81,8 +85,8 @@ def post_organization_setup():
     if not role_name:
         return jsonify({"success": False, "message": "Role name is required"}), 400
 
-    if role not in ("org_admin", "org_user"):
-        role = "org_user"
+    # A new organization's creator is its initial administrator.
+    role = "org_admin"
 
     try:
         existing_org = Organization.query.filter_by(name=org_name).first()

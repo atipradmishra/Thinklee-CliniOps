@@ -1,3 +1,4 @@
+from app.controllers import org_controller
 from flask import Blueprint
 from app.controllers import agent_controller, dashboard_controller, data_controller, graph_controller, profile_controller, query_controller
 
@@ -10,13 +11,14 @@ profile_bp.route('/setup-progress', methods=['GET'])(profile_controller.get_setu
 
 org_bp = Blueprint('org_bp', __name__)
 org_bp.route('/setup', methods=['POST'])(profile_controller.post_organization_setup)
-org_bp.route('/users', methods=['GET'])(profile_controller.get_org_users)
-org_bp.route('/users/invite', methods=['POST'])(profile_controller.invite_user)
-org_bp.route('/users/<id>', methods=['PUT'])(profile_controller.update_user)
-org_bp.route('/users/<id>', methods=['DELETE'])(profile_controller.remove_user)
-org_bp.route('/users/bulk-update-role', methods=['POST'])(profile_controller.bulk_update_role)
-org_bp.route('/users/bulk-remove', methods=['POST'])(profile_controller.bulk_remove_users)
-org_bp.route('/users/bulk-resend-invites', methods=['POST'])(profile_controller.bulk_resend_invites)
+org_bp.route('/users', methods=['GET'])(org_controller.list_users)
+org_bp.route('/users', methods=['POST'])(org_controller.create_user)
+org_bp.route('/users/invite', methods=['POST'])(org_controller.create_user)
+org_bp.route('/users/<int:user_id>', methods=['PUT'])(org_controller.update_user)
+org_bp.route('/users/<int:user_id>', methods=['DELETE'])(org_controller.remove_user)
+org_bp.route('/users/bulk-update-role', methods=['POST'])(org_controller.bulk_update_role)
+org_bp.route('/users/bulk-remove', methods=['POST'])(org_controller.bulk_remove_users)
+org_bp.route('/users/bulk-resend-invites', methods=['POST'])(org_controller.resend_unavailable)
 
 
 data_bp = Blueprint('data_bp', __name__)

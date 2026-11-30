@@ -1,3 +1,5 @@
+import time
+from app.utils.rbac import enabled
 from app.utils.email_utils import generate_otp
 from flask import request, jsonify, session
 from app.extensions import db, bcrypt,  mail
@@ -65,7 +67,7 @@ def login():
 
     user = User.query.filter_by(email=email).first()
 
-    if user and bcrypt.check_password_hash(user.password, password):
+    if enabled(user) and isinstance(password, str) and bcrypt.check_password_hash(user.password, password):
 
         db.session.refresh(user)
 
@@ -118,11 +120,8 @@ def verify_temp_password():
 
     user = User.query.filter_by(email=email).first()
 
-    if not user:
-        return jsonify({
-            "success": False,
-            "message": "Invalid email or password"
-        }), 401
+    if not enabled(user):
+        return jsonify({"success": False, "message": "Invalid email or password"}), 401
 
     # if user.status != "pending":
     #     return jsonify({
@@ -142,17 +141,15 @@ def verify_temp_password():
             "message": "Invalid email or password"
         }), 401
     
-    try:
-        send_login_otp(email)
-    except requests.RequestException as e:
-        print(f"OTP send failed: {e}")
+    session.pop('password_reset_authorized', None)
+    session['password_reset_user'] = user.id
+    session['password_reset_started'] = time.time()
+    response, status = send_login_otp(email)
+    if status != 200:
+        session.pop('password_reset_user', None)
+        return response, status
+    return jsonify(success=True, message='Temporary password verified; check your email for the verification code.', reset_required=True), 200
 
-
-    return jsonify({
-        "success": True,
-        "message": "Temporary password verified",
-        "reset_required": True
-    }), 200
 
 def send_login_otp(email):
 
@@ -196,6 +193,11 @@ def verify_login_otp():
     if not email or not otp:
         return jsonify({"success": False, "message": "Email and OTP required"}), 400
 
+    user = User.query.filter_by(email=email).first()
+    if (not enabled(user) or session.get('password_reset_user') != user.id
+            or time.time() - session.get('password_reset_started', 0) > 600):
+        return jsonify(success=False, message='Verify your temporary password first'), 403
+
     record = EmailOTP.query.filter_by(email=email, otp=otp).first()
 
     if not record:
@@ -206,6 +208,8 @@ def verify_login_otp():
         db.session.commit()
         return jsonify({"success": False, "message": "OTP expired"}), 400
 
+    session['password_reset_authorized'] = user.id
+    session['password_reset_verified_at'] = time.time()
     # OTP valid → delete it
     db.session.delete(record)
     db.session.commit()
@@ -225,8 +229,13 @@ def reset_password():
 
     user = User.query.filter_by(email=email).first()
 
-    if not user or not user.must_reset_password:
+    if (not enabled(user) or not user.must_reset_password
+            or session.get('password_reset_authorized') != user.id
+            or time.time() - session.get('password_reset_verified_at', 0) > 300):
         return jsonify({"success": False, "message": "Unauthorized request"}), 403
+
+    if not isinstance(password, str) or len(password) < 8 or len(password.encode('utf-8')) > 72:
+        return jsonify(success=False, message='Use a password of at least 8 characters and at most 72 UTF-8 bytes'), 400
 
     hashed_pw = bcrypt.generate_password_hash(password).decode('utf-8')
     user.password = hashed_pw
@@ -235,6 +244,9 @@ def reset_password():
     user.org_setup_completed = True
 
     db.session.commit()
+    for key in ('password_reset_authorized', 'password_reset_verified_at', 'password_reset_user', 'password_reset_started'):
+        session.pop(key, None)
+
 
     return jsonify({
         "success": True,

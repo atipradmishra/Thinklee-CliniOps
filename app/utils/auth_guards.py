@@ -53,6 +53,10 @@ def session_user():
     except (TypeError, ValueError):
         return None
 
+    from app.utils.rbac import enabled, current_roles
+    if not enabled(user):
+        return None
+    session['roles'] = sorted(current_roles(user))
     return user
 
 
