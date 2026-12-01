@@ -1,5 +1,6 @@
 from app.utils.graph_errors import GraphQueryError, graph_failure
-from flask import request, jsonify, current_app
+from flask import request, jsonify, current_app, abort
+from app.utils.rbac import organization_agent
 from flask_jwt_extended import get_jwt_identity, jwt_required
 from app.models.agent import Agent
 from app.services.graph_query_agent import generate_sql_and_graph_query
@@ -9,7 +10,10 @@ from app.utils.chart_data import chart_payload, chart_type_for
 
 
 def owned_agent(agent_id):
-    return Agent.query.filter_by(id=agent_id, user_id=int(get_jwt_identity()), is_deleted=False).first_or_404()
+    agent = organization_agent(agent_id)
+    if agent is None:
+        abort(404)
+    return agent
 
 
 def body():

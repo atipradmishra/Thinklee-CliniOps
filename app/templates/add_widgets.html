@@ -130,6 +130,14 @@
     padding: 24px;
     margin-bottom: 24px;
   }
+  .dashboard-chart-preview {
+    position: relative;
+    height: 360px;
+    width: 100%;
+    min-width: 0;
+    overflow: auto;
+  }
+  .dashboard-chart-preview canvas { display: block; width: 100% !important; height: 100% !important; }
 </style>
 
 <!-- External Dependencies -->
@@ -564,8 +572,10 @@
                     <span class="text-lg">Generate Preview</span>
                   </button>
                 </div>
-                <div class="glass-card rounded-xl p-6">
-                  <canvas id="preview-${widgetId}" class="w-full h-80"></canvas>
+                <div class="glass-card rounded-xl p-4">
+                  <div class="dashboard-chart-preview">
+                    <canvas id="preview-${widgetId}"></canvas>
+                  </div>
                 </div>
               </div>
             </div>
@@ -716,8 +726,8 @@
             position: {
               x: parseInt(item.getAttribute('gs-x')) || 0,
               y: parseInt(item.getAttribute('gs-y')) || 0,
-              w: parseInt(item.getAttribute('gs-w')) || 4,
-              h: parseInt(item.getAttribute('gs-h')) || 6
+              w: parseInt(item.getAttribute('gs-w')) || 6,
+              h: parseInt(item.getAttribute('gs-h')) || 8
             },
             chart_data: this.chartInstances[widgetId] ? {
               labels: this.chartInstances[widgetId].data.labels,

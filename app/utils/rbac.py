@@ -68,3 +68,12 @@ def register_access_checks(jwt):
         if user.must_reset_password and request.endpoint not in ('auth_bp.me',):
             return True
         return False
+
+
+def organization_agent(agent_id):
+    from flask import abort
+    from app.models.agent import Agent
+    user = db.session.get(User, int(get_jwt_identity()))
+    if not enabled(user) or not user.organization_id:
+        abort(403)
+    return Agent.query.filter_by(id=agent_id, organization_id=user.organization_id, is_deleted=False).first()

@@ -1,3 +1,4 @@
+from app.utils.rbac import organization_agent
 import re
 from app.services.report_queries import execute_report_query, validate_sql
 from app.utils.db_connections import normalize_config, resolve_engine
@@ -27,8 +28,8 @@ def create_dashboard():
         if not data.get('agent_id'):
             return jsonify({'error': 'Agent ID is required'}), 400
         
-        # Verify agent exists and belongs to user
-        agent = Agent.query.filter_by(id=data['agent_id'], user_id=current_user_id, is_deleted=False).first()
+        # Verify the agent belongs to the signed-in user's organization
+        agent = organization_agent(data['agent_id'])
         if not agent:
             return jsonify({'error': 'Agent not found or unauthorized'}), 404
 
@@ -445,7 +446,7 @@ def get_widget_data(widget_id):
         dashboard = Dashboard.query.filter_by(id=widget.dashboard_id, user_id=current_user_id, is_active=True).first()
         if not dashboard or not widget.is_active:
             return jsonify(error='Widget not found'), 404
-        agent = Agent.query.filter_by(id=dashboard.agent_id, user_id=current_user_id, is_deleted=False).first()
+        agent = organization_agent(dashboard.agent_id)
         if not agent:
             return jsonify(error='Agent not found'), 404
         rows = execute_report_query(agent, widget.sql_query)

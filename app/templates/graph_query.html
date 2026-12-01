@@ -179,7 +179,7 @@
         </div>
       </div>
 
-      <form id="graphForm" class="space-y-6">
+      <form novalidate id="graphForm" class="space-y-6">
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <!-- Agent Selection -->
           <div class="lg:col-span-1">
@@ -187,7 +187,7 @@
               <i class="fas fa-robot text-purple-600 mr-2"></i>Select AI Agent
             </label>
             <select id="agentSelect" required class="w-full px-4 py-3 border-2 border-gray-200 rounded-xl focus:outline-none focus:border-purple-500 smooth-transition bg-white">
-              <option disabled selected>Choose your AI agent...</option>
+              <option value="" disabled selected>Choose your AI agent...</option>
             </select>
             <p class="text-xs text-gray-500 mt-1">Select the agent configured for your data</p>
           </div>
@@ -392,7 +392,7 @@ class GraphQueryManager {
       });
       
       const agents = await response.json();
-      this.agentSelect.innerHTML = '<option disabled selected>Choose your AI agent...</option>';
+      this.agentSelect.innerHTML = '<option value="" disabled selected>Choose your AI agent...</option>';
       
       if (agents.agents && agents.agents.length > 0) {
         agents.agents
@@ -605,8 +605,16 @@ class GraphQueryManager {
     const agentId = this.agentSelect.value;
     const query = document.getElementById('graph_query').value.trim();
 
-    if (!agentId || !query) {
-      this.showToast("Please select an agent and enter a query", "error");
+    if (!/^[1-9]\d*$/.test(agentId)) {
+      this.showQueryMessage('Please select an agent first.');
+      this.showToast('Please select an agent first.', 'error');
+      this.agentSelect.focus();
+      return;
+    }
+    if (!query) {
+      this.showQueryMessage('Please enter a graph query.');
+      this.showToast('Please enter a graph query.', 'error');
+      document.getElementById('graph_query').focus();
       return;
     }
 
