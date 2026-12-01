@@ -12,7 +12,7 @@
     <style>
         .sidebar {
             min-height: 100vh;
-            background-color: #343a40;
+            background: linear-gradient(160deg, #312e81, #6d28d9);
         }
         .sidebar .nav-link {
             color: #fff;
@@ -30,19 +30,21 @@
         }
         @media (min-width: 768px) {
             .main-content {
-                margin-left: 250px;
+                margin-left: 0;
             }
         }
-    </style>
+    @media (max-width: 767px) { .sidebar { min-height: auto; } .sidebar .nav { flex-direction: row !important; flex-wrap: wrap; } }
+ body { background: #f5f3ff; }
+</style>
 </head>
 <body>
     <div class="container-fluid">
         <div class="row">
             <!-- Sidebar -->
-            <nav class="col-md-3 col-lg-2 d-md-block sidebar collapse">
+            <nav class="col-md-3 col-lg-2 d-md-block sidebar">
                 <div class="position-sticky pt-3">
-                    <h5 class="text-white text-center mb-4">Admin Panel</h5>
-                    <ul class="nav flex-column">
+                    <h5 class="text-white text-center mb-4">CliniOps · Super Admin</h5>
+                    <ul class="nav flex-column">{% for endpoint, label in [('organizations', 'Organizations'), ('agent_directory', 'Agents'), ('source_directory', 'Data sources')] %}<li class="nav-item"><a class="nav-link {{ 'active' if request.endpoint == 'admin_frontend.' ~ endpoint else '' }}" href="{{ url_for('admin_frontend.' ~ endpoint) }}">{{ label }}</a></li>{% endfor %}
                         <li class="nav-item">
                             <a class="nav-link" href="{{ url_for('admin_frontend.dashboard') }}">
                                 <i class="fas fa-tachometer-alt"></i> Dashboard

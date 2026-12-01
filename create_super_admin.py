@@ -2,7 +2,7 @@ import os
 import sys
 import getpass
 import re
-from datetime import datetime
+from sqlalchemy import func
 
 # Add the app directory to the path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -14,7 +14,7 @@ from app.models.user import User, Role
 def validate_email(email):
     """Validate email format"""
     pattern = r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'
-    return re.match(pattern, email) is not None
+    return len(email) <= 120 and re.fullmatch(pattern, email) is not None
 
 def validate_username(username):
     """Validate username format"""
@@ -24,6 +24,8 @@ def validate_username(username):
 
 def validate_password(password):
     """Validate password strength"""
+    if len(password.encode("utf-8")) > 72:
+        return False, "Password must be at most 72 UTF-8 bytes"
     if len(password) < 8:
         return False, "Password must be at least 8 characters long"
     
@@ -65,7 +67,7 @@ def get_user_input():
     
     # Get email
     while True:
-        email = input("Enter email address: ").strip()
+        email = input("Enter email address: ").strip().lower()
         if not email:
             print("❌ Email cannot be empty!")
             continue
@@ -75,7 +77,7 @@ def get_user_input():
             continue
         
         # Check if email already exists
-        existing_user = User.query.filter_by(email=email).first()
+        existing_user = User.query.filter(func.lower(User.email) == email.lower()).first()
         if existing_user:
             print(f"❌ Email '{email}' already exists!")
             continue
@@ -130,8 +132,6 @@ def create_roles_if_not_exist():
     """Create default roles if they don't exist"""
     roles_data = [
         {'name': 'superadmin', 'description': 'Super Administrator with full access'},
-        {'name': 'admin', 'description': 'Administrator with limited access'},
-        {'name': 'user', 'description': 'Regular user'},
         {'name': 'org_admin', 'description': 'Organization Administrator with limited access'},
         {'name': 'org_user', 'description': 'Organization User'}
     ]
@@ -145,14 +145,14 @@ def create_roles_if_not_exist():
             created_roles.append(role_data['name'])
     
     if created_roles:
-        db.session.commit()
-        print(f"✅ Created roles: {', '.join(created_roles)}")
+        db.session.flush()
+        print(f"✅ Prepared roles: {', '.join(created_roles)}")
     
     return Role.query.filter_by(name='superadmin').first()
 
 def create_superuser():
     """Main function to create superuser"""
-    app = create_app()
+    app = create_app(run_startup_tasks=False)
     
     with app.app_context():
         print("🔄 Initializing database connection...")
@@ -165,14 +165,6 @@ def create_superuser():
         except Exception as e:
             print(f"❌ Database connection failed: {e}")
             print("Make sure your database is running and configured correctly.")
-            return False
-        
-        # Create roles if they don't exist
-        print("🔄 Setting up roles...")
-        superadmin_role = create_roles_if_not_exist()
-        
-        if not superadmin_role:
-            print("❌ Failed to create or find superadmin role!")
             return False
         
         # Get user input
@@ -194,6 +186,7 @@ def create_superuser():
             return False
         
         try:
+            superadmin_role = create_roles_if_not_exist()
             # Hash password
             print("🔄 Creating super admin user...")
             hashed_password = bcrypt.generate_password_hash(user_data['password']).decode('utf-8')
@@ -203,7 +196,10 @@ def create_superuser():
                 username=user_data['username'],
                 email=user_data['email'],
                 password=hashed_password,
-                token_quota=user_data['token_quota']
+                token_quota=user_data['token_quota'],
+                status='active',
+                must_reset_password=False,
+                org_setup_completed=False
             )
             
             # Assign super admin role
@@ -221,9 +217,9 @@ def create_superuser():
             print(f"Token Quota: {user_data['token_quota']:,}")
             print("Role: Super Admin")
             print("\n📝 Login credentials:")
-            print(f"   Username: {user_data['username']}")
+            print(f"   Email: {user_data['email']}")
             print(f"   Password: [hidden for security]")
-            print(f"\n🌐 Admin panel URL: http://localhost:5000/admin/login")
+            print(f"\n🌐 Admin panel URL: {app.config.get('PUBLIC_APP_URL', 'https://cliniops.cloudhubs.nl').rstrip('/')}/admin/login")
             print("\n⚠️  IMPORTANT: Please store these credentials securely!")
             
             return True
@@ -235,7 +231,7 @@ def create_superuser():
 
 def list_existing_superusers():
     """List existing super admin users"""
-    app = create_app()
+    app = create_app(run_startup_tasks=False)
     
     with app.app_context():
         try:
@@ -306,9 +302,9 @@ def print_help():
 Super Admin User Creation Script
 
 Usage:
-    python create_superuser.py          # Interactive mode
-    python create_superuser.py list     # List existing super admins
-    python create_superuser.py help     # Show this help
+    python create_super_admin.py          # Interactive mode
+    python create_super_admin.py list     # List existing super admins
+    python create_super_admin.py help     # Show this help
 
 Password Requirements:
     - Minimum 8 characters

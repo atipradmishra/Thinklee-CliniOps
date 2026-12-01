@@ -8,7 +8,7 @@ load_dotenv()
 template_dir = os.path.abspath("app/templates")
 
 
-def create_app():
+def create_app(*, run_startup_tasks=True):
     app = Flask(__name__, template_folder=template_dir)
     app.config.from_object('app.config.Config')
 
@@ -54,6 +54,7 @@ def create_app():
     # job still marked queued/running at boot died with the previous process.
     # Close those out rather than leaving the UI spinning on them forever.
     from app.services.ingestion_worker import reconcile_stale_jobs
-    reconcile_stale_jobs(app)
+    if run_startup_tasks:
+        reconcile_stale_jobs(app)
 
     return app

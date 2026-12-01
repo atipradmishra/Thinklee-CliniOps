@@ -2,6 +2,7 @@ from app.models.table_metadata import TableMetadata
 from flask import Blueprint, render_template, request, redirect, url_for, flash, session, abort
 from app.models.user import User, Role
 from app.extensions import db, bcrypt
+from app.utils.rbac import enabled
 from datetime import datetime
 from functools import wraps
 import pandas as pd
@@ -18,7 +19,7 @@ def admin_login_required(f):
             return redirect(url_for('admin_frontend.login'))
         
         user = User.query.get(session['admin_user_id'])
-        if not user or not user.is_super_admin():
+        if not enabled(user) or not user.is_super_admin() or user.must_reset_password:
             session.pop('admin_user_id', None)
             flash('Access denied. Super admin privileges required.', 'error')
             return redirect(url_for('admin_frontend.login'))
@@ -33,13 +34,16 @@ def index():
 @admin_frontend_bp.route('/admin/login', methods=['GET', 'POST'])
 def login():
     if request.method == 'POST':
-        email = request.form.get('email')
+        email = request.form.get('email', '').strip().lower()
         password = request.form.get('password')
         
-        user = User.query.filter_by(email=email).first()
+        user = User.query.filter(db.func.lower(User.email) == email).first()
         
-        if user and bcrypt.check_password_hash(user.password, password):
+        if enabled(user) and isinstance(password, str) and bcrypt.check_password_hash(user.password, password):
             if user.is_super_admin():
+                if user.must_reset_password:
+                    session.pop('admin_user_id', None)
+                    return redirect('/reset-password')
                 session['admin_user_id'] = user.id
                 flash('Login successful!', 'success')
                 return redirect(url_for('admin_frontend.dashboard'))
@@ -120,7 +124,7 @@ def user_detail(user_id):
 def create_user():
     if request.method == 'POST':
         username = request.form.get('username')
-        email = request.form.get('email')
+        email = request.form.get('email', '').strip().lower()
         password = request.form.get('password')
         token_quota = request.form.get('token_quota', 100000, type=int)
         tokens_used_today = request.form.get('tokens_used_today', 0, type=int)
@@ -133,7 +137,7 @@ def create_user():
             flash('Username already exists.', 'error')
             return render_template('admin/user_form.html', available_roles=Role.query.all())
         
-        if User.query.filter_by(email=email).first():
+        if User.query.filter(db.func.lower(User.email) == email).first():
             flash('Email already exists.', 'error')
             return render_template('admin/user_form.html', available_roles=Role.query.all())
         
@@ -204,7 +208,7 @@ def edit_user(user_id):
     
     if request.method == 'POST':
         username = request.form.get('username')
-        email = request.form.get('email')
+        email = request.form.get('email', '').strip().lower()
         password = request.form.get('password')
         token_quota = request.form.get('token_quota', type=int)
         tokens_used_today = request.form.get('tokens_used_today', type=int)
@@ -218,7 +222,7 @@ def edit_user(user_id):
             return render_template('admin/user_form.html', user=user, available_roles=Role.query.all())
         
         # Check for email conflicts
-        if email != user.email and User.query.filter_by(email=email).first():
+        if email != user.email and User.query.filter(db.func.lower(User.email) == email).first():
             flash('Email already exists.', 'error')
             return render_template('admin/user_form.html', user=user, available_roles=Role.query.all())
         
@@ -314,3 +318,72 @@ def table_detail(table_id):
         abort(404, "Table not found")
 
     return render_template("admin/table_detail.html", table=table)
+
+# Platform inventory exposes metadata only, never connection credentials.
+from app.models.organization import Organization, OrganizationMember
+from app.models.agent import Agent
+from app.models.data_connection import DataSourceConnection
+import secrets
+
+
+@admin_frontend_bp.route('/admin/organizations')
+@admin_login_required
+def organizations():
+    search = request.args.get('search', '').strip()[:120]
+    query = Organization.query
+    if search:
+        query = query.filter(Organization.name.ilike('%' + search + '%'))
+    page = query.order_by(Organization.id.desc()).paginate(page=max(1, request.args.get('page', 1, type=int)), per_page=25, error_out=False)
+    return render_template('admin/inventory.html', title='Organizations', kind='organizations', page=page, search=search)
+
+
+@admin_frontend_bp.route('/admin/organizations/<int:organization_id>', methods=['GET', 'POST'])
+@admin_login_required
+def organization_detail(organization_id):
+    org = db.get_or_404(Organization, organization_id)
+    if request.method == 'POST':
+        expected = session.get('admin_csrf', '')
+        if not expected or not secrets.compare_digest(expected, request.form.get('csrf_token', '')):
+            abort(400)
+        action = request.form.get('action')
+        if action not in ('suspend', 'restore'):
+            abort(400)
+        actor = db.session.get(User, session['admin_user_id'])
+        if action == 'suspend' and actor.organization_id == org.id:
+            flash('You cannot suspend your own organization.', 'error')
+        else:
+            org.is_active = action == 'restore'
+            db.session.commit()
+            flash('Organization access updated.', 'success')
+        return redirect(url_for('admin_frontend.organization_detail', organization_id=org.id))
+    session.setdefault('admin_csrf', secrets.token_urlsafe(32))
+    members = OrganizationMember.query.filter_by(organization_id=org.id).order_by(OrganizationMember.user_id).paginate(page=max(1, request.args.get('page', 1, type=int)), per_page=25, error_out=False)
+    return render_template('admin/organization_detail.html', org=org, members=members,
+        agent_count=Agent.query.filter_by(organization_id=org.id, is_deleted=False).count(),
+        source_count=DataSourceConnection.query.filter_by(organization_id=org.id, is_deleted=False).count())
+
+
+@admin_frontend_bp.route('/admin/agents')
+@admin_login_required
+def agent_directory():
+    return platform_inventory('agents')
+
+
+@admin_frontend_bp.route('/admin/data-sources')
+@admin_login_required
+def source_directory():
+    return platform_inventory('sources')
+
+
+def platform_inventory(kind):
+    model = Agent if kind == 'agents' else DataSourceConnection
+    name = model.name if kind == 'agents' else model.source_name
+    search = request.args.get('search', '').strip()[:120]
+    query = model.query.filter_by(is_deleted=False)
+    if search:
+        query = query.filter(name.ilike('%' + search + '%'))
+    org_id = request.args.get('organization_id', type=int)
+    if org_id is not None:
+        query = query.filter_by(organization_id=org_id)
+    page = query.order_by(model.id.desc()).paginate(page=max(1, request.args.get('page', 1, type=int)), per_page=25, error_out=False)
+    return render_template('admin/inventory.html', title='Agents' if kind == 'agents' else 'Data sources', kind=kind, page=page, search=search, org_id=org_id)
